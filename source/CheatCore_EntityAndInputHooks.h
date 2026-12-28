@@ -1440,6 +1440,7 @@ struct AutoSkillCheckRuntime {
     int32_t SkillCheckCount = -1;
     float PreviousProgress = -1.0f;
     float ProgressPerSecond = 0.0f;
+    int ProgressDirection = 1;
     ULONGLONG PreviousSampleMs = 0;
     bool WasActive = false;
     bool InputSent = false;
@@ -1543,6 +1544,7 @@ inline void TickAutoSkillCheck(uintptr_t pawn, AutoSkillCheckRuntime& state) {
         state.InputSent = false;
         state.PreviousProgress = -1.0f;
         state.ProgressPerSecond = 0.0f;
+        state.ProgressDirection = 1;
         state.PreviousSampleMs = 0;
         config::g_skillCheckStatus = 1;
         return;
@@ -1562,6 +1564,7 @@ inline void TickAutoSkillCheck(uintptr_t pawn, AutoSkillCheckRuntime& state) {
         config::g_skillCheckStatus = 5;
         state.PreviousProgress = -1.0f;
         state.ProgressPerSecond = 0.0f;
+        state.ProgressDirection = 1;
         return;
     }
 
@@ -1580,6 +1583,7 @@ inline void TickAutoSkillCheck(uintptr_t pawn, AutoSkillCheckRuntime& state) {
         state.SkillCheckCount = currentCount;
         state.PreviousProgress = -1.0f;
         state.ProgressPerSecond = 0.0f;
+        state.ProgressDirection = 1;
         state.PreviousSampleMs = 0;
         state.InputSent = false;
         state.WasActive = true;
@@ -1589,22 +1593,28 @@ inline void TickAutoSkillCheck(uintptr_t pawn, AutoSkillCheckRuntime& state) {
     }
 
     const float progress = NormalizeSkillCheckProgress(progressRaw);
-    // Take the previous sample only after newCheck has reset the runtime. Never
-    // carry an angle from the previous skill check into the new interaction.
+    // Never carry timing data over from the previous skill check.
     const float previousProgress = state.PreviousProgress;
     const ULONGLONG now = GetTickCount64();
-    if (state.PreviousProgress >= 0.0f && state.PreviousSampleMs != 0 && now > state.PreviousSampleMs) {
+    float sampleDelta = 0.0f;
+    if (previousProgress >= 0.0f && state.PreviousSampleMs != 0 && now > state.PreviousSampleMs) {
         const float dt = static_cast<float>(now - state.PreviousSampleMs) * 0.001f;
-        float delta = progress - state.PreviousProgress;
-        if (delta < -0.5f) delta += 1.0f;
-        if (delta >= 0.0f && delta <= 0.25f && dt >= 0.001f && dt <= 0.25f) {
-            const float measured = delta / dt;
-            if (std::isfinite(measured) && measured > 0.0f && measured < 8.0f)
+        sampleDelta = progress - previousProgress;
+        if (sampleDelta > 0.5f) sampleDelta -= 1.0f;
+        else if (sampleDelta < -0.5f) sampleDelta += 1.0f;
+
+        const float absoluteDelta = std::fabs(sampleDelta);
+        if (absoluteDelta > 0.00001f && absoluteDelta <= 0.25f &&
+            dt >= 0.001f && dt <= 0.25f) {
+            state.ProgressDirection = sampleDelta > 0.0f ? 1 : -1;
+            const float measured = absoluteDelta / dt;
+            if (std::isfinite(measured) && measured > 0.0f && measured < 8.0f) {
                 state.ProgressPerSecond = state.ProgressPerSecond > 0.0f
-                ? (state.ProgressPerSecond * 0.65f + measured * 0.35f)
-                : measured;
+                    ? (state.ProgressPerSecond * 0.65f + measured * 0.35f)
+                    : measured;
+            }
         }
-        else if (delta < 0.0f) {
+        else if (absoluteDelta > 0.25f) {
             state.ProgressPerSecond = 0.0f;
         }
     }
@@ -1615,62 +1625,46 @@ inline void TickAutoSkillCheck(uintptr_t pawn, AutoSkillCheckRuntime& state) {
     if (state.InputSent)
         return;
 
-    const bool targetingGreat = config::g_skillCheckTarget == 1 &&
-        bonusLengthRaw > 0.0001f;
-    bool shouldPress = false;
-
-    if (!targetingGreat) {
-        // Accept hits across the complete HitArea.
-        const float targetStart = hitStartRaw;
-        const float targetLength = hitLengthRaw;
-        const float positionInTarget = NormalizeSkillCheckProgress(progress - targetStart);
-        const bool alreadyInside = positionInTarget <= targetLength;
-
-        bool crossedTargetStart = false;
-        if (previousProgress >= 0.0f) {
-            float progressDelta = progress - previousProgress;
-            if (progressDelta < -0.5f) progressDelta += 1.0f;
-            if (progressDelta >= 0.0f && progressDelta <= 0.25f) {
-                const float distanceToStart =
-                    NormalizeSkillCheckProgress(targetStart - previousProgress);
-                const float prediction = state.ProgressPerSecond > 0.0f
-                    ? state.ProgressPerSecond * 0.015f : 0.0f;
-                crossedTargetStart = progressDelta > 0.0f &&
-                    distanceToStart <= (std::max)(progressDelta, prediction);
-            }
-        }
-        shouldPress = alreadyInside || crossedTargetStart;
+    // The white Great bonus is the leading part of the success interval.
+    // The transparent Good part follows it. Keep the two target ranges separate:
+    // Good = [HitAreaStart + BonusAreaLength, HitAreaStart + HitAreaLength]
+    // Great = [HitAreaStart, HitAreaStart + BonusAreaLength]
+    const float goodAreaLength = (std::max)(0.0f, hitLengthRaw - bonusLengthRaw);
+    const bool targetingGreat = config::g_skillCheckTarget == 1;
+    const float targetLength = targetingGreat ? bonusLengthRaw : goodAreaLength;
+    if (targetLength <= 0.0001f) {
+        config::g_skillCheckStatus = 5;
+        return;
     }
-    else {
-        // Great is the trailing BonusAreaLength portion of HitArea. A narrow window
-// can be skipped between worker samples.
-        const float greatStart = NormalizeSkillCheckProgress(
-            hitStartRaw + hitLengthRaw - bonusLengthRaw);
-        const float greatCenter = NormalizeSkillCheckProgress(
-            greatStart + bonusLengthRaw * 0.5f);
-        const float positionInGreat =
-            NormalizeSkillCheckProgress(progress - greatStart);
 
-        // Aim near the center of the Great interval to leave timing margin on both sides.
-        const bool reachedGreatCenter = positionInGreat >= bonusLengthRaw * 0.5f &&
-            positionInGreat <= bonusLengthRaw;
+    const float targetStart = NormalizeSkillCheckProgress(
+        hitStartRaw + (targetingGreat ? 0.0f : bonusLengthRaw));
+    const float targetEnd = NormalizeSkillCheckProgress(targetStart + targetLength);
+    const float targetCenter = NormalizeSkillCheckProgress(targetStart + targetLength * 0.5f);
+    const int direction = state.ProgressDirection < 0 ? -1 : 1;
 
-        bool crossedGreatCenter = false;
-        if (previousProgress >= 0.0f) {
-            float progressDelta = progress - previousProgress;
-            if (progressDelta < -0.5f) progressDelta += 1.0f;
-            if (progressDelta > 0.0f && progressDelta <= 0.25f) {
-                const float distanceToGreatCenter =
-                    NormalizeSkillCheckProgress(greatCenter - previousProgress);
-                // A tiny lead covers the worker sample interval without sending
-                // the key a full frame before the Great zone.
-                const float latencyLead = state.ProgressPerSecond > 0.0f
-                    ? state.ProgressPerSecond * 0.003f : 0.0f;
-                crossedGreatCenter = distanceToGreatCenter <= progressDelta + latencyLead;
-            }
+    // Interpret the same world-space interval in the direction the needle moves.
+    // This also handles Doctor's reversed skill checks.
+    const float positionInTarget = direction > 0
+        ? NormalizeSkillCheckProgress(progress - targetStart)
+        : NormalizeSkillCheckProgress(targetEnd - progress);
+    const bool reachedTargetCenter = positionInTarget >= targetLength * 0.5f &&
+        positionInTarget <= targetLength;
+
+    bool crossedTargetCenter = false;
+    if (previousProgress >= 0.0f) {
+        const float progressStep = std::fabs(sampleDelta);
+        if (progressStep > 0.0f && progressStep <= 0.25f) {
+            const float distanceToCenter = direction > 0
+                ? NormalizeSkillCheckProgress(targetCenter - previousProgress)
+                : NormalizeSkillCheckProgress(previousProgress - targetCenter);
+            const float latencyLead = state.ProgressPerSecond > 0.0f
+                ? state.ProgressPerSecond * 0.006f : 0.0f;
+            crossedTargetCenter = distanceToCenter <= progressStep + latencyLead;
         }
-        shouldPress = reachedGreatCenter || crossedGreatCenter;
     }
+
+    const bool shouldPress = reachedTargetCenter || crossedTargetCenter;
     if (!shouldPress)
         return;
 
@@ -2064,13 +2058,9 @@ inline HRESULT __stdcall hkResizeBuffers(IDXGISwapChain* pSwapChain, UINT Buffer
     if (imguiReady)
         ImGui_ImplDX11_InvalidateDeviceObjects();
 
-    // ResizeBuffers rejects the call while any pipeline stage still holds a
-    // reference to a back-buffer view/resource. ClearState releases all stages.
-    if (d3d_device_ctx) {
-        d3d_device_ctx->OMSetRenderTargets(0, nullptr, nullptr);
-        d3d_device_ctx->ClearState();
-        d3d_device_ctx->Flush();
-    }
+    // The overlay RTV is restored out of the pipeline at the end of Present.
+    // Do not ClearState/Flush Unreal's shared immediate context here; the game
+    // owns the rest of the pipeline and must manage its own back-buffer state.
 
     if (d3d_render_target) {
         d3d_render_target->Release();

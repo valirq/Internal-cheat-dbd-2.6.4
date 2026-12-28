@@ -3,6 +3,7 @@
 #include <fstream>
 #include <sstream>
 #include <filesystem>
+#include <iomanip>
 
 namespace ConfigSystem {
 
@@ -21,10 +22,9 @@ namespace ConfigSystem {
         return baseDir + "\\InternalConfig.ini";
     }
 
-    inline void Save() {
-        std::ofstream out(GetConfigPath(), std::ios::trunc);
-        if (!out.is_open()) return;
-
+    inline std::string BuildConfigContents() {
+        std::ostringstream out;
+        out << std::setprecision(9);
         out << "[General]\n";
         out << "language=" << (config::IsRussian() ? 1 : 0) << "\n";
         out << "esp_enabled=" << (config::g_espEnabled ? 1 : 0) << "\n";
@@ -65,6 +65,45 @@ namespace ConfigSystem {
                 << config::chams[i].color[2] << ","
                 << config::chams[i].color[3] << "\n";
         }
+        return out.str();
+    }
+
+    inline std::string g_lastAutoSavedContents;
+    inline bool g_autoSaveReady = false;
+    inline ULONGLONG g_lastAutoSaveCheckMs = 0;
+
+    inline bool WriteConfigContents(const std::string& contents) {
+        std::ofstream out(GetConfigPath(), std::ios::binary | std::ios::trunc);
+        if (!out.is_open())
+            return false;
+        out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+        out.flush();
+        return out.good();
+    }
+
+    inline void Save() {
+        const std::string contents = BuildConfigContents();
+        if (WriteConfigContents(contents)) {
+            g_lastAutoSavedContents = contents;
+            g_autoSaveReady = true;
+        }
+    }
+
+    inline void AutoSaveIfChanged() {
+        const ULONGLONG now = GetTickCount64();
+        if (g_lastAutoSaveCheckMs != 0 && now - g_lastAutoSaveCheckMs < 250)
+            return;
+        g_lastAutoSaveCheckMs = now;
+
+        const std::string contents = BuildConfigContents();
+        if (!g_autoSaveReady) {
+            Save();
+            return;
+        }
+        if (contents == g_lastAutoSavedContents)
+            return;
+        if (WriteConfigContents(contents))
+            g_lastAutoSavedContents = contents;
     }
 
     inline void Load() {
@@ -135,11 +174,18 @@ namespace ConfigSystem {
             else if (key == "speed_bind") config::g_speedBindVirtualKey.store(toInt(val, VK_XBUTTON1));
             else if (key == "auto_skill_check") config::g_autoSkillCheck = toInt(val, 0) != 0;
             else if (key == "auto_hook_struggle") config::g_autoHookStruggle.store(toInt(val, 0) != 0);
-            else if (key == "skill_check_target") config::g_skillCheckTarget = toInt(val, 0);
-            else if (key == "skill_check_bind") config::g_skillCheckBindVK = toInt(val, VK_SPACE);
+            else if (key == "skill_check_target")
+                config::g_skillCheckTarget = (std::clamp)(toInt(val, 0), 0, 1);
+            else if (key == "skill_check_bind") {
+                const int bind = toInt(val, VK_SPACE);
+                config::g_skillCheckBindVK = (bind > 0 && bind < 256) ? bind : VK_SPACE;
+            }
             else if (key == "fov_enabled") config::g_fovEnabled = toInt(val, 0) != 0;
             else if (key == "fov_value") config::g_fovValue = toFloat(val, 105.0f);
-            else if (key == "menu_bind") config::g_menuToggleBindVirtualKey = toInt(val, VK_INSERT);
+            else if (key == "menu_bind") {
+                const int bind = toInt(val, VK_INSERT);
+                config::g_menuToggleBindVirtualKey = (bind > 0 && bind < 256) ? bind : VK_INSERT;
+            }
             else if (key.rfind("text_", 0) == 0) {
                 const size_t pos = key.find('_', 5);
                 if (pos != std::string::npos && key.substr(pos + 1) == "enabled") {
@@ -195,6 +241,10 @@ namespace ConfigSystem {
         config::g_autoHookStruggle.store(false);
         config::g_skillCheckTarget = 0;
         config::g_skillCheckBindVK = VK_SPACE;
+        config::g_captureSkillCheckBind = false;
+        config::g_skillCheckBindWaitRelease = false;
+        config::g_captureMenuToggleBind = false;
+        config::g_menuToggleBindWaitRelease = false;
         config::g_fovEnabled = false;
         config::g_fovValue = 105.0f;
         config::g_menuToggleBindVirtualKey = VK_INSERT;
@@ -219,6 +269,16 @@ namespace ConfigSystem {
     inline void EnsureLoaded() {
         if (g_loaded) return;
         g_loaded = true;
+
+        const std::string path = GetConfigPath();
+        std::error_code ec;
+        const bool hasSavedConfig = std::filesystem::exists(path, ec) &&
+            !ec && std::filesystem::file_size(path, ec) > 0 && !ec;
+
         Load();
+        g_lastAutoSavedContents = BuildConfigContents();
+        g_autoSaveReady = hasSavedConfig;
+        if (!hasSavedConfig)
+            Save();
     }
 }

@@ -133,7 +133,11 @@ inline HRESULT __stdcall hkPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval
             config::g_menuToggleIgnoreHeld = false;
     }
     else {
-        if (!config::g_captureMenuToggleBind && menuToggleDown && !previousMenuToggleDown) {
+        const bool capturingAnyBind = config::g_captureMenuToggleBind ||
+            config::g_captureSkillCheckBind ||
+            config::g_captureSpeedBind.load(std::memory_order_acquire) ||
+            config::g_captureMoonwalkBind.load(std::memory_order_acquire);
+        if (!capturingAnyBind && menuToggleDown && !previousMenuToggleDown) {
             globals.show_menu = !globals.show_menu;
             SetMenuInputMode(globals.show_menu);
         }
@@ -163,6 +167,9 @@ inline HRESULT __stdcall hkPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval
     RenderMenu();
     config::PollSpeedBindCapture();
     config::PollMoonwalkBindCapture();
+    config::PollMenuToggleBindCapture();
+    config::PollSkillCheckBindCapture();
+    ConfigSystem::AutoSaveIfChanged();
     if (menuWasVisible != globals.show_menu)
         SetMenuInputMode(globals.show_menu);
     SetMenuInputMode(globals.show_menu);
@@ -174,9 +181,24 @@ inline HRESULT __stdcall hkPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval
 
     ImGui::Render();
     if (d3d_device_ctx && d3d_render_target) {
+        // Present shares Unreal's immediate context. Preserve the complete
+        // output-merger target set while drawing the overlay.
+        ID3D11RenderTargetView* previousRTVs[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
+        ID3D11DepthStencilView* previousDSV = nullptr;
+        d3d_device_ctx->OMGetRenderTargets(
+            D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, previousRTVs, &previousDSV);
+
         d3d_device_ctx->OMSetRenderTargets(1, &d3d_render_target, nullptr);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-        d3d_device_ctx->OMSetRenderTargets(0, nullptr, nullptr);
+
+        d3d_device_ctx->OMSetRenderTargets(
+            D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, previousRTVs, previousDSV);
+        for (ID3D11RenderTargetView* previousRTV : previousRTVs) {
+            if (previousRTV)
+                previousRTV->Release();
+        }
+        if (previousDSV)
+            previousDSV->Release();
     }
     return oPresent ? oPresent(pSwapChain, SyncInterval, Flags) : DXGI_ERROR_INVALID_CALL;
 }

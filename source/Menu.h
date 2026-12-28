@@ -169,17 +169,34 @@ namespace MenuHelpers
         ImGui::PopID();
     }
 
+    inline float MeasureWrappedTextHeight(const char* text, float width)
+    {
+        const char* visibleText = UiText(text);
+        return ImGui::CalcTextSize(visibleText, nullptr, false,
+            (std::max)(1.0f, width)).y;
+    }
+
+    inline float GetInlineLabelWidth(float contentWidth)
+    {
+        const float desired = contentWidth * 0.38f;
+        return (std::clamp)(desired, 120.0f,
+            (std::max)(120.0f, contentWidth - 150.0f));
+    }
+
     inline bool AnimatedButton(const char* label, const ImVec2& size)
     {
+        const char* visibleLabel = UiText(label);
         const ImVec2 cursor = ImGui::GetCursorScreenPos();
+        const ImVec2 textSize = ImGui::CalcTextSize(visibleLabel);
+        const ImVec2 framePadding = ImGui::GetStyle().FramePadding;
         ImVec2 hitSize = size;
-        if (hitSize.x <= 0.0f) hitSize.x = ImGui::GetContentRegionAvail().x;
-        if (hitSize.y <= 0.0f) hitSize.y = ImGui::GetFrameHeight();
+        if (hitSize.x <= 0.0f) hitSize.x = textSize.x + framePadding.x * 2.0f;
+        if (hitSize.y <= 0.0f) hitSize.y = textSize.y + framePadding.y * 2.0f;
         const bool hovered = ImGui::IsMouseHoveringRect(
             cursor, ImVec2(cursor.x + hitSize.x, cursor.y + hitSize.y));
         const ImGuiID animationId = ImGui::GetID(label);
         const float hover = MenuAnimation::Animate(animationId, hovered, 18.0f);
-        const bool pressed = ImGui::Button(UiText(label), size);
+        const bool pressed = ImGui::Button(visibleLabel, size);
         if (hover > 0.01f) {
             ImGui::GetWindowDrawList()->AddRect(
                 ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
@@ -203,22 +220,31 @@ namespace MenuHelpers
         if ((!plainEnabled && !atomicEnabled) || !bindKey || !captureBind || !waitRelease)
             return;
 
-        BeginCard(label, cardId, 48.0f);
+        constexpr float switchW = 36.0f;
+        constexpr float switchH = 19.0f;
+        constexpr float gearW = 30.0f;
+        const float parentContentWidth = (std::max)(120.0f,
+            ImGui::GetContentRegionAvail().x - ImGui::GetStyle().WindowPadding.x * 2.0f - 2.0f);
+        const float leftTextWidth = (std::max)(100.0f,
+            parentContentWidth - switchW - gearW - 8.0f - 28.0f);
+        const float labelHeight = MeasureWrappedTextHeight(label, leftTextWidth);
+        const float cardHeight = (std::max)(48.0f, labelHeight + 34.0f);
+
+        BeginCard(label, cardId, cardHeight);
         const bool enabled = atomicEnabled
             ? atomicEnabled->load(std::memory_order_acquire)
             : *plainEnabled;
 
         ImGui::SetCursorPos(ImVec2(10.0f, 5.0f));
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + leftTextWidth);
         ImGui::TextUnformatted(UiText(label));
-        ImGui::SetCursorPos(ImVec2(10.0f, 25.0f));
+        ImGui::PopTextWrapPos();
+        ImGui::SetCursorPos(ImVec2(10.0f, 5.0f + labelHeight + 2.0f));
         ImGui::TextDisabled(UiText("Hold: %s"), UiText(bindName.c_str()));
 
-        constexpr float switchW = 36.0f;
-        constexpr float switchH = 19.0f;
-        constexpr float gearW = 30.0f;
         const float right = ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x;
-
-        ImGui::SetCursorPos(ImVec2(right - gearW - switchW - 8.0f, 14.0f));
+        const float controlsY = (cardHeight - switchH) * 0.5f;
+        ImGui::SetCursorPos(ImVec2(right - gearW - switchW - 8.0f, controlsY));
         ImGui::InvisibleButton("##feature_switch", ImVec2(switchW, switchH));
         const bool switchHovered = ImGui::IsItemHovered();
         if (ImGui::IsItemClicked()) {
@@ -244,7 +270,7 @@ namespace MenuHelpers
         draw->AddCircleFilled(ImVec2(knobX, (switchMin.y + switchMax.y) * 0.5f),
             6.5f, IM_COL32(248, 246, 255, 255));
 
-        ImGui::SetCursorPos(ImVec2(right - gearW, 8.0f));
+        ImGui::SetCursorPos(ImVec2(right - gearW, (cardHeight - 30.0f) * 0.5f));
         ImGui::InvisibleButton("##feature_gear", ImVec2(gearW, 30.0f));
         const bool gearHovered = ImGui::IsItemHovered();
         const bool gearClicked = ImGui::IsItemClicked();
@@ -295,7 +321,7 @@ namespace MenuHelpers
             ImGui::Spacing();
             ImGui::TextDisabled(UiText("Current bind: %s"), UiText(bindName.c_str()));
             if (AnimatedButton(captureBind->load(std::memory_order_acquire)
-                ? "Waiting for bind..." : "Change bind", ImVec2(155.0f, 28.0f))) {
+                ? "Waiting for bind..." : "Change bind", ImVec2(0.0f, 28.0f))) {
                 waitRelease->store(true, std::memory_order_release);
                 captureBind->store(true, std::memory_order_release);
             }
@@ -316,13 +342,21 @@ namespace MenuHelpers
 
         constexpr float switchW = 36.0f;
         constexpr float switchH = 19.0f;
+        const float parentContentWidth = (std::max)(120.0f,
+            ImGui::GetContentRegionAvail().x - ImGui::GetStyle().WindowPadding.x * 2.0f - 2.0f);
+        const float labelWidth = (std::max)(100.0f, parentContentWidth - switchW - 34.0f);
+        const float labelHeight = MeasureWrappedTextHeight(label, labelWidth);
+        const float cardHeight = (std::max)(38.0f, labelHeight + 18.0f);
 
-        BeginCard(label, id, 38.0f);
+        BeginCard(label, id, cardHeight);
 
-        ImGui::SetCursorPosY(10.0f);
+        ImGui::SetCursorPos(ImVec2(10.0f, (cardHeight - labelHeight) * 0.5f));
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + labelWidth);
         ImGui::TextUnformatted(UiText(label));
+        ImGui::PopTextWrapPos();
 
-        ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - switchW, 7.0f));
+        ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - switchW,
+            (cardHeight - switchH) * 0.5f));
         ImGui::InvisibleButton("##switch", ImVec2(switchW, switchH));
 
         const bool hovered = ImGui::IsItemHovered();
@@ -460,13 +494,21 @@ namespace MenuHelpers
     inline bool SliderCard(const char* label, float* value, float minVal, float maxVal, const char* fmt, const char* id = nullptr)
     {
         if (!value) return false;
-        BeginCard(label, id, 42.0f);
+        const float parentContentWidth = (std::max)(280.0f,
+            ImGui::GetContentRegionAvail().x - ImGui::GetStyle().WindowPadding.x * 2.0f - 2.0f);
+        const float labelWidth = GetInlineLabelWidth(parentContentWidth);
+        const float labelHeight = MeasureWrappedTextHeight(label, labelWidth);
+        const float cardHeight = (std::max)(42.0f, labelHeight + 18.0f);
+        BeginCard(label, id, cardHeight);
 
-        ImGui::SetCursorPosY(11.0f);
+        const float controlX = 10.0f + labelWidth + 12.0f;
+        const float controlY = (cardHeight - ImGui::GetFrameHeight()) * 0.5f;
+        ImGui::SetCursorPos(ImVec2(10.0f, (cardHeight - labelHeight) * 0.5f));
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + labelWidth);
         ImGui::TextUnformatted(UiText(label));
-        ImGui::SameLine();
-        ImGui::SetCursorPosX(ImGui::GetWindowWidth() * 0.42f);
-        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::PopTextWrapPos();
+        ImGui::SetCursorPos(ImVec2(controlX, controlY));
+        ImGui::SetNextItemWidth((std::max)(100.0f, ImGui::GetWindowWidth() - controlX - 20.0f));
         const bool changed = ImGui::SliderFloat("##slider", value, minVal, maxVal, fmt);
 
         EndCard();
@@ -476,13 +518,21 @@ namespace MenuHelpers
     inline bool ComboCard(const char* label, int* value, const char* items, const char* id = nullptr)
     {
         if (!value) return false;
-        BeginCard(label, id, 42.0f);
+        const float parentContentWidth = (std::max)(280.0f,
+            ImGui::GetContentRegionAvail().x - ImGui::GetStyle().WindowPadding.x * 2.0f - 2.0f);
+        const float labelWidth = GetInlineLabelWidth(parentContentWidth);
+        const float labelHeight = MeasureWrappedTextHeight(label, labelWidth);
+        const float cardHeight = (std::max)(42.0f, labelHeight + 18.0f);
+        BeginCard(label, id, cardHeight);
 
-        ImGui::SetCursorPosY(11.0f);
+        const float controlX = 10.0f + labelWidth + 12.0f;
+        const float controlY = (cardHeight - ImGui::GetFrameHeight()) * 0.5f;
+        ImGui::SetCursorPos(ImVec2(10.0f, (cardHeight - labelHeight) * 0.5f));
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + labelWidth);
         ImGui::TextUnformatted(UiText(label));
-        ImGui::SameLine();
-        ImGui::SetCursorPosX(ImGui::GetWindowWidth() * 0.42f);
-        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::PopTextWrapPos();
+        ImGui::SetCursorPos(ImVec2(controlX, controlY));
+        ImGui::SetNextItemWidth((std::max)(100.0f, ImGui::GetWindowWidth() - controlX - 20.0f));
         const bool changed = ImGui::Combo("##combo", value, items);
 
         EndCard();
@@ -634,7 +684,7 @@ inline void RenderMenu()
     static constexpr const char* pageDescriptions[] = {
         "Player and world overlay options",
         "Movement, automation and camera options",
-        "Language, configuration and menu options"
+        "Language and menu options"
     };
 
     bool open = globals.show_menu;
@@ -685,8 +735,6 @@ inline void RenderMenu()
 
             ImGui::Spacing();
             ImGui::Separator();
-            ImGui::Spacing();
-            ImGui::TextDisabled(UiText("GENERAL"));
             ImGui::Spacing();
             MenuHelpers::SidebarButton("Visuals", 0, MenuState::selectedPage);
             MenuHelpers::SidebarButton("Exploits", 1, MenuState::selectedPage);
@@ -777,6 +825,12 @@ inline void RenderMenu()
                     ImGui::Spacing();
                     ImGui::TextDisabled(UiText("Activation key: %s"),
                         UiText(config::GetSkillCheckBindName().c_str()));
+                    if (MenuHelpers::AnimatedButton(
+                        config::g_captureSkillCheckBind ? "Waiting for bind..." : "Change bind",
+                        ImVec2(0.0f, 28.0f))) {
+                        config::g_skillCheckBindWaitRelease = true;
+                        config::g_captureSkillCheckBind = true;
+                    }
 
                     MenuHelpers::SectionHeader("Camera");
                     MenuHelpers::ToggleCard("FOV changer", &config::g_fovEnabled);
@@ -788,25 +842,13 @@ inline void RenderMenu()
                     const char* languageItems = config::IsRussian()
                         ? "Английский\0Русский\0" : "English\0Russian\0";
                     MenuHelpers::SectionHeader("Preferences");
-                    if (MenuHelpers::ComboCard("Language", &config::g_language, languageItems, "language"))
-                        ConfigSystem::Save();
-
-                    MenuHelpers::SectionHeader("Configuration");
-                    if (MenuHelpers::AnimatedButton("Save config", ImVec2(130.0f, 32.0f)))
-                        ConfigSystem::Save();
-                    ImGui::SameLine();
-                    if (MenuHelpers::AnimatedButton("Load config", ImVec2(130.0f, 32.0f)))
-                        ConfigSystem::Load();
-                    ImGui::SameLine();
-                    if (MenuHelpers::AnimatedButton("Reset defaults", ImVec2(130.0f, 32.0f)))
-                        ConfigSystem::ResetDefaults();
-
-                    ImGui::Spacing();
-                    ImGui::TextWrapped(UiText("Config path: %s"), ConfigSystem::GetConfigPath().c_str());
+                    MenuHelpers::ComboCard("Language", &config::g_language, languageItems, "language");
 
                     MenuHelpers::SectionHeader("Menu");
                     ImGui::Text(UiText("Toggle bind: %s"), UiText(config::GetMenuToggleBindName().c_str()));
-                    if (MenuHelpers::AnimatedButton("Change menu bind", ImVec2(155.0f, 32.0f))) {
+                    if (MenuHelpers::AnimatedButton(
+                        config::g_captureMenuToggleBind ? "Waiting for bind..." : "Change menu bind",
+                        ImVec2(0.0f, 32.0f))) {
                         config::g_captureMenuToggleBind = true;
                         config::g_menuToggleBindWaitRelease = true;
                     }

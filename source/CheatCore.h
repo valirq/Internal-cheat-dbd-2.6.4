@@ -167,6 +167,60 @@ struct ChamConfig {
 };
 
 namespace config {
+    inline std::string GetVirtualKeyDisplayName(int key) {
+        switch (key) {
+        case VK_BACK: return "Backspace";
+        case VK_TAB: return "Tab";
+        case VK_RETURN: return "Enter";
+        case VK_PAUSE: return "Pause";
+        case VK_CAPITAL: return "Caps Lock";
+        case VK_ESCAPE: return "Escape";
+        case VK_SPACE: return "Space";
+        case VK_PRIOR: return "Page Up";
+        case VK_NEXT: return "Page Down";
+        case VK_END: return "End";
+        case VK_HOME: return "Home";
+        case VK_LEFT: return "Left";
+        case VK_UP: return "Up";
+        case VK_RIGHT: return "Right";
+        case VK_DOWN: return "Down";
+        case VK_INSERT: return "Insert";
+        case VK_DELETE: return "Delete";
+        case VK_NUMLOCK: return "Num Lock";
+        case VK_MULTIPLY: return "Num *";
+        case VK_ADD: return "Num +";
+        case VK_SUBTRACT: return "Num -";
+        case VK_DECIMAL: return "Num .";
+        case VK_DIVIDE: return "Num /";
+        case VK_LSHIFT:
+        case VK_RSHIFT: return "Shift";
+        case VK_LCONTROL:
+        case VK_RCONTROL: return "Ctrl";
+        case VK_LMENU:
+        case VK_RMENU: return "Alt";
+        case VK_LBUTTON: return "Mouse Left";
+        case VK_RBUTTON: return "Mouse Right";
+        case VK_MBUTTON: return "Mouse Middle";
+        case VK_XBUTTON1: return "Mouse X1";
+        case VK_XBUTTON2: return "Mouse X2";
+        default: break;
+        }
+
+        if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9)
+            return "Num " + std::to_string(key - VK_NUMPAD0);
+        if (key >= VK_F1 && key <= VK_F24)
+            return "F" + std::to_string(key - VK_F1 + 1);
+
+        char name[64]{};
+        const UINT scan = MapVirtualKeyA(static_cast<UINT>(key), MAPVK_VK_TO_VSC_EX);
+        LONG keyData = static_cast<LONG>((scan & 0xFFu) << 16);
+        if ((scan & 0xFF00u) != 0)
+            keyData |= (1L << 24);
+        if (GetKeyNameTextA(keyData, name, static_cast<int>(sizeof(name))) > 0)
+            return name;
+        return "VK " + std::to_string(key);
+    }
+
     inline ChamConfig chams[(int)EntityType::Count] = {
         { true,{ 0.0f, 1.0f, 0.0f, 1.0f },{ 85.0f, 20.0f, 55.0f },{ 0.0f, 0.0f, 55.0f } },
         { true,{ 1.0f, 1.0f, 0.0f, 1.0f },{ 70.0f, 50.0f, 75.0f },{ 0.0f, 0.0f, 75.0f } },
@@ -207,18 +261,7 @@ namespace config {
     inline void PollSpeedBindCapture();
 
     inline std::string GetSpeedBindName() {
-        const int key = GetSpeedBindKey();
-        if (key == VK_LBUTTON) return "Mouse Left";
-        if (key == VK_RBUTTON) return "Mouse Right";
-        if (key == VK_MBUTTON) return "Mouse Middle";
-        if (key == VK_XBUTTON1) return "Mouse X1";
-        if (key == VK_XBUTTON2) return "Mouse X2";
-        char name[64]{};
-        const UINT scan = MapVirtualKeyA(static_cast<UINT>(key), MAPVK_VK_TO_VSC);
-        const LONG keyData = static_cast<LONG>(scan << 16);
-        if (GetKeyNameTextA(keyData, name, static_cast<int>(sizeof(name))) > 0)
-            return name;
-        return "VK " + std::to_string(key);
+        return GetVirtualKeyDisplayName(GetSpeedBindKey());
     }
 
     inline bool  g_fovEnabled = false;
@@ -239,18 +282,7 @@ namespace config {
     }
 
     inline std::string GetMenuToggleBindName() {
-        const int key = GetMenuToggleBindKey();
-        if (key == VK_LBUTTON) return "Mouse Left";
-        if (key == VK_RBUTTON) return "Mouse Right";
-        if (key == VK_MBUTTON) return "Mouse Middle";
-        if (key == VK_XBUTTON1) return "Mouse X1";
-        if (key == VK_XBUTTON2) return "Mouse X2";
-        char name[64]{};
-        const UINT scan = MapVirtualKeyA(static_cast<UINT>(key), MAPVK_VK_TO_VSC);
-        const LONG keyData = static_cast<LONG>(scan << 16);
-        if (GetKeyNameTextA(keyData, name, static_cast<int>(sizeof(name))) > 0)
-            return name;
-        return "VK " + std::to_string(key);
+        return GetVirtualKeyDisplayName(GetMenuToggleBindKey());
     }
 
     inline int   g_skillCheckTarget = 0;
@@ -262,23 +294,7 @@ namespace config {
     }
 
     inline std::string GetSkillCheckBindName() {
-        const int key = GetSkillCheckBindKey();
-        if (key == VK_SPACE) return "Space";
-        if (key == VK_RETURN) return "Enter";
-        if (key == VK_LSHIFT || key == VK_RSHIFT) return "Shift";
-        if (key == VK_LCONTROL || key == VK_RCONTROL) return "Ctrl";
-        if (key == VK_LMENU || key == VK_RMENU) return "Alt";
-        if (key == VK_LBUTTON) return "Mouse Left";
-        if (key == VK_RBUTTON) return "Mouse Right";
-        if (key == VK_MBUTTON) return "Mouse Middle";
-        if (key == VK_XBUTTON1) return "Mouse X1";
-        if (key == VK_XBUTTON2) return "Mouse X2";
-        char name[64]{};
-        const UINT scan = MapVirtualKeyA(static_cast<UINT>(key), MAPVK_VK_TO_VSC);
-        const LONG keyData = static_cast<LONG>(scan << 16);
-        if (GetKeyNameTextA(keyData, name, static_cast<int>(sizeof(name))) > 0)
-            return name;
-        return "VK " + std::to_string(key);
+        return GetVirtualKeyDisplayName(GetSkillCheckBindKey());
     }
 
     inline int g_language = 0; // 0 = English, 1 = Russian
@@ -360,24 +376,71 @@ struct Globals {
 inline Globals globals;
 
 namespace config {
+    // Returns -1 for Escape, 0 while waiting/no key, or the captured virtual key.
+    inline int PollCapturedVirtualKey(bool& waitRelease, bool allowInsert = true) {
+        if (waitRelease) {
+            for (int vk = 1; vk < 256; ++vk) {
+                if (GetAsyncKeyState(vk) & 0x8000)
+                    return 0;
+            }
+            waitRelease = false;
+            return 0;
+        }
+
+        if (GetAsyncKeyState(VK_ESCAPE) & 0x8000)
+            return -1;
+
+        for (int vk = 1; vk < 256; ++vk) {
+            if (vk == VK_ESCAPE || vk == VK_F11 || vk == VK_END ||
+                (!allowInsert && vk == VK_INSERT))
+                continue;
+            if (GetAsyncKeyState(vk) & 0x8000)
+                return vk;
+        }
+        return 0;
+    }
+
+    inline void PollMenuToggleBindCapture() {
+        if (!g_captureMenuToggleBind)
+            return;
+        if (!globals.show_menu || globals.unloading.load(std::memory_order_acquire)) {
+            g_captureMenuToggleBind = false;
+            g_menuToggleBindWaitRelease = false;
+            return;
+        }
+        const int key = PollCapturedVirtualKey(g_menuToggleBindWaitRelease, true);
+        if (key < 0)
+            g_captureMenuToggleBind = false;
+        else if (key > 0) {
+            g_menuToggleBindVirtualKey = key;
+            g_captureMenuToggleBind = false;
+        }
+    }
+
+    inline void PollSkillCheckBindCapture() {
+        if (!g_captureSkillCheckBind)
+            return;
+        if (!globals.show_menu || globals.unloading.load(std::memory_order_acquire)) {
+            g_captureSkillCheckBind = false;
+            g_skillCheckBindWaitRelease = false;
+            return;
+        }
+        const int key = PollCapturedVirtualKey(g_skillCheckBindWaitRelease, true);
+        if (key < 0)
+            g_captureSkillCheckBind = false;
+        else if (key > 0) {
+            g_skillCheckBindVK = key;
+            g_captureSkillCheckBind = false;
+        }
+    }
+
     inline int GetMoonwalkBindKey() {
         const int key = g_moonwalkBindVirtualKey.load(std::memory_order_acquire);
         return (key > 0 && key < 256) ? key : VK_XBUTTON2;
     }
 
     inline std::string GetMoonwalkBindName() {
-        const int key = GetMoonwalkBindKey();
-        if (key == VK_LBUTTON) return "Mouse Left";
-        if (key == VK_RBUTTON) return "Mouse Right";
-        if (key == VK_MBUTTON) return "Mouse Middle";
-        if (key == VK_XBUTTON1) return "Mouse X1";
-        if (key == VK_XBUTTON2) return "Mouse X2";
-        char name[64]{};
-        const UINT scan = MapVirtualKeyA(static_cast<UINT>(key), MAPVK_VK_TO_VSC);
-        const LONG keyData = static_cast<LONG>(scan << 16);
-        if (GetKeyNameTextA(keyData, name, static_cast<int>(sizeof(name))) > 0)
-            return name;
-        return "VK " + std::to_string(key);
+        return GetVirtualKeyDisplayName(GetMoonwalkBindKey());
     }
 
     inline void PollMoonwalkBindCapture() {
@@ -450,7 +513,9 @@ inline const char* UiText(const char* english) {
     if (!english || !config::IsRussian()) return english ? english : "";
     static const std::unordered_map<std::string_view, std::string_view> translations = {
         { "Activation key: %s", "Клавиша активации: %s" },
+        { "Language and menu options", "Язык и параметры меню" },
         { "Auto Skill Check", "Автопроверка реакции" },
+        { "Automation", "Автоматизация" },
         { "Auto Struggle (Hook Stage 2)", "Автосопротивление (2-я стадия крюка)" },
         { "Camera", "Камера" },
         { "Chams", "Подсветка" },
@@ -458,8 +523,6 @@ inline const char* UiText(const char* english) {
         { "Change bind", "Изменить клавишу" },
         { "Change menu bind", "Изменить клавишу меню" },
         { "Chests", "Сундуки" },
-        { "Config path: %s", "Путь к конфигу: %s" },
-        { "Configuration", "Конфигурация" },
         { "Current bind: %s", "Текущая клавиша: %s" },
         { "Dead by Daylight", "Dead by Daylight" },
         { "ESP / native outlines", "ESP / штатные контуры" },
@@ -468,7 +531,6 @@ inline const char* UiText(const char* english) {
         { "Exploits", "Читы" },
         { "FOV", "FOV" },
         { "FOV changer", "Изменение поля зрения (FOV)" },
-        { "GENERAL", "ОБЩЕЕ" },
         { "Generators", "Генераторы" },
         { "Hatch", "Люк" },
         { "Hold: %s", "Удерживать: %s" },
@@ -478,7 +540,6 @@ inline const char* UiText(const char* english) {
         { "Killer glow", "Свечение маньяка" },
         { "Kittycheat", "Kittycheat" },
         { "Language", "Язык" },
-        { "Language, configuration and menu options", "Язык, конфигурация и параметры меню" },
         { "Lockers", "Шкафы" },
         { "Menu", "Меню" },
         { "Moonwalk", "Лунная походка" },
@@ -489,9 +550,6 @@ inline const char* UiText(const char* english) {
         { "Player and world overlay options", "Отображение игроков и объектов мира" },
         { "Players", "Игроки" },
         { "Preferences", "Предпочтения" },
-        { "Reset defaults", "Сбросить настройки" },
-        { "Save config", "Сохранить конфиг" },
-        { "Load config", "Загрузить конфиг" },
         { "Settings", "Настройки" },
         { "Speed Hack (1.10x)", "Ускорение (1.10x)" },
         { "Survivor only; camera stays independent.", "Только для выжившего; камера не меняется." },
@@ -1501,5 +1559,6 @@ inline ULONGLONG g_lastFunctionResolveTick = 0;
 #include "CheatCore_GameFunctions.h"
 #include "CheatCore_OutlineSystem.h"
 #include "CheatCore_EntityAndInputHooks.h"
+namespace ConfigSystem { inline void AutoSaveIfChanged(); }
 #include "CheatCore_RenderAndCamera.h"
 #include "CheatCore_ConfigSystem.h"
